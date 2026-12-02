@@ -353,6 +353,18 @@ if (data && source) {
   } else {
     fail("app.js 缺少权威来源占比计算逻辑");
   }
+
+  // ---------- 10. 主责主业重点事件优先展示 ----------
+  if (appJs.includes("eventDisplayPriority") && appJs.includes("sortEventsForDisplay") && appJs.includes("renderKeyBadge")) {
+    pass("app.js 主责主业重点事件优先级排序与标记实现存在");
+  } else {
+    fail("app.js 缺少主责主业重点事件优先级/标记逻辑");
+  }
+  if (indexHtml.includes("重点优先") && indexHtml.includes("主责主业重点事件优先展示")) {
+    pass("index.html 已标注“重点优先”视图与页面说明");
+  } else {
+    warn("index.html 未检测到“重点优先”文案，请确认展示说明");
+  }
 }
 
 // ---------- 输出 ----------

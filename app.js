@@ -10,6 +10,59 @@ function countAuthoritative(events) {
   return events.filter((event) => AUTHORITATIVE_SOURCE_TYPES.has(event.sourceType)).length;
 }
 
+// “主责主业”判定：按标签与标题关键词识别电力主业事件，用于“重点事件优先展示”
+const CORE_BUSINESS_TAGS = new Set([
+  "核电", "煤电", "火电", "燃气发电", "风电", "海上风电", "光伏", "光热发电",
+  "储能", "抽水蓄能", "水电", "新能源", "可再生能源", "新能源基地", "电网",
+  "输电", "配电", "LNG", "天然气", "氢能", "绿氨", "煤化工", "项目建设",
+  "项目核准", "并网", "投运", "投产", "开工", "并购", "战略合作", "投资",
+  "综合能源", "供热", "数据中心", "机组装料", "项目融资",
+]);
+const CORE_BUSINESS_TITLE = /核准|开工|并网|投运|投产|中标|签约|收购|并购|投资建设|机组|电站|基地|储能|输电|管网|核电|风电|光伏/;
+
+// “重点”标记：每家公司当前筛选下优先级最高的 2 条主责主业事件
+const MILESTONE_TITLE = /核准|开工|并网|投运|投产|中标|签约|收购|并购|交割|融资关闭|获准|FID|协议|订单|合同/;
+
+function isCoreBusinessEvent(event) {
+  const tags = event.tags || [];
+  if (tags.some((tag) => CORE_BUSINESS_TAGS.has(tag))) return true;
+  return CORE_BUSINESS_TITLE.test(event.title || "");
+}
+
+// 展示优先级：主责主业 + 重要性越高越靠前（高=2/中=1/低=0，主责主业 +2）
+function eventDisplayPriority(event) {
+  const importanceScore = event.importance === "高" ? 2 : event.importance === "低" ? 0 : 1;
+  return importanceScore + (isCoreBusinessEvent(event) ? 2 : 0);
+}
+
+function sortEventsForDisplay(events) {
+  return [...events].sort(
+    (a, b) => eventDisplayPriority(b) - eventDisplayPriority(a) || b.date.localeCompare(a.date)
+  );
+}
+
+function eventKey(event) {
+  return `${event.companyId}|${event.date}|${event.title}`;
+}
+
+// 每家公司取当前筛选下优先级最高的 2 条作为“重点”（需同时是主责主业且含明确节点）
+function getKeyEventIds(events) {
+  const keyEventIds = new Set();
+  const byCompany = {};
+  for (const event of events) {
+    if (!isCoreBusinessEvent(event)) continue;
+    if (event.importance !== "高") continue;
+    if (!MILESTONE_TITLE.test(event.title || "")) continue;
+    (byCompany[event.companyId] = byCompany[event.companyId] || []).push(event);
+  }
+  for (const companyEvents of Object.values(byCompany)) {
+    sortEventsForDisplay(companyEvents)
+      .slice(0, 2)
+      .forEach((event) => keyEventIds.add(eventKey(event)));
+  }
+  return keyEventIds;
+}
+
 const state = {
   company: "all",
   region: "all",
@@ -124,7 +177,13 @@ function renderSourceNote(event) {
   return "";
 }
 
-function renderEvent(event) {
+function renderKeyBadge(isKeyEvent) {
+  return isKeyEvent
+    ? '<span class="badge core" title="主责主业重点事件（该公司本季度优先级最高的 2 条之一）">重点</span>'
+    : "";
+}
+
+function renderEvent(event, isKeyEvent = false) {
   const sourceClass = event.sourceType === "官网" ? "official" : "authority";
   const importanceClass = event.importance === "高" ? "imp-high" : event.importance === "低" ? "imp-low" : "imp-mid";
   const importanceLabel = event.importance || "中";
@@ -135,6 +194,7 @@ function renderEvent(event) {
         <div class="event-meta">
           <span class="badge ${sourceClass}">${escapeHtml(event.sourceType)}</span>
           <span class="badge importance ${importanceClass}">${importanceLabel}</span>
+          ${renderKeyBadge(isKeyEvent)}
           <span class="event-tags">${event.tags.map(tag => `<button class="tag-btn" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join("")}</span>
         </div>
         <h3>${escapeHtml(event.title)}</h3>
@@ -326,7 +386,10 @@ function render() {
   } else {
     companyList.innerHTML = visibleCompanies
       .map((company) => {
-        const companyEvents = filteredEvents.filter((event) => event.companyId === company.id).sort((a, b) => a.date.localeCompare(b.date));
+        const companyEvents = sortEventsForDisplay(
+          filteredEvents.filter((event) => event.companyId === company.id)
+        );
+        const keyEventIds = getKeyEventIds(companyEvents);
         const coverage = getCoverage(company.id);
         const profile = company.profile || {};
         return `
@@ -360,7 +423,7 @@ function render() {
               </div>
             </div>
             <div class="event-list">
-              ${companyEvents.length ? companyEvents.map(renderEvent).join("") : `<div class="empty">待补充：本公司当前筛选条件下暂无已录入事件。</div>`}
+              ${companyEvents.length ? companyEvents.map((event) => renderEvent(event, keyEventIds.has(eventKey(event)))).join("") : `<div class="empty">待补充：本公司当前筛选条件下暂无已录入事件。</div>`}
             </div>
           </section>
         `;

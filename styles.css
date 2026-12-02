@@ -489,6 +489,20 @@ input {
   border: 1px solid #e5e7eb;
 }
 
+/* 主责主业重点事件标记 */
+.badge.core {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fcd34d;
+  font-weight: 700;
+}
+
+body.dark .badge.core {
+  background: #422006;
+  color: #fcd34d;
+  border-color: #78350f;
+}
+
 .tag-btn {
   display: inline-flex;
   align-items: center;
